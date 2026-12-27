@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect 4 Online</title>
+<style>
+:root{--bg:#f4f5f8;--fg:#1b2033;--muted:#636a80;--card:#fff;--board:#2456d6;--hole:#f4f5f8;--red:#e5484d;--yel:#f5c518}
+@media (prefers-color-scheme:dark){:root{--bg:#10131d;--fg:#eef0f7;--muted:#9aa1b8;--card:#1b2030;--board:#2a4fb8;--hole:#10131d}}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:14px;padding:18px 10px}
+button,input{font:inherit;color:inherit;background:var(--card);border:1px solid #8884;border-radius:8px;padding:8px 14px;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+h1{font-size:1.5rem}
+#status{font-weight:600;min-height:1.4em}
+#score{color:var(--muted)}
+#board{display:grid;grid-template-columns:repeat(7,1fr);width:min(100%,520px,calc((100vh - 230px)*7/6));min-width:280px;background:var(--board);border-radius:14px;padding:6px}
+.col{display:flex;flex-direction:column;background:none;border:0;border-radius:8px;padding:0}
+.col:hover:not(:disabled),.col:focus-visible{background:#ffffff2e}
+.col:disabled{cursor:default}
+.cell{aspect-ratio:1;padding:7%}
+.disc{width:100%;height:100%;border-radius:50%;background:var(--hole)}
+.disc.p1{background:var(--red)}.disc.p2{background:var(--yel)}
+.disc.drop{animation:drop .45s cubic-bezier(.5,0,.8,.6)}
+@keyframes drop{from{transform:translateY(var(--from))}}
+.disc.win{box-shadow:0 0 0 3px #fff,inset 0 0 0 4px #fff}
+.bar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center}
+.col:disabled{opacity:1}
+#lobby,#game{display:flex;flex-direction:column;align-items:center;gap:14px;width:100%}
+#code{width:9em;text-align:center;text-transform:uppercase;letter-spacing:.2em;cursor:text}
+#room{font-size:1.4rem;letter-spacing:.2em;user-select:all}
+</style>
+<h1>Connect 4</h1>
+<div id="status" aria-live="polite"></div>
+<div id="lobby">
+  <button id="create">Create room</button>
+  <form id="join" class="bar">
+    <input id="code" maxlength="5" placeholder="CODE" aria-label="Room code" autocomplete="off" autocapitalize="characters">
+    <button id="joinbtn">Join room</button>
+  </form>
+</div>
+<div id="game" hidden>
+  <div class="bar">Room <b id="room"></b><button id="copy">Copy invite link</button></div>
+  <div id="board"></div>
+  <div id="score"></div>
+  <div class="bar"><button id="new">Play again</button><button id="leave">Leave</button></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const R=6,C=7,$=id=>document.getElementById(id),name=p=>p==1?'Red':'Yellow';
+const fresh=()=>({g:Array.from({length:R},()=>Array(C).fill(0)),turn:1,start:1,over:false,win:[],last:null,moves:0,score:[0,0]});
+let s=fresh(),peer=null,conn=null,me=0,code='',seen=0,shown=-1,retry,tries=0;
+// PEER_OPTIONS can be preset to use a different signalling server or add TURN servers
+const OPTS=window.PEER_OPTIONS||{},PREFIX='gh-connect4-',ABC='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+const free=(g,c)=>{for(let r=R-1;r>=0;r--)if(!g[r][c])return r;return -1};
+function line(g,r,c){
+  const p=g[r][c];
+  for(const[dr,dc]of[[0,1],[1,0],[1,1],[1,-1]]){
+    const cells=[[r,c]];
+    for(const d of[1,-1])for(let i=1;g[r+dr*i*d]?.[c+dc*i*d]===p;i++)cells.push([r+dr*i*d,c+dc*i*d]);
+    if(cells.length>=4)return cells;
+  }
+  return null;
+}
+// The room creator (host) owns the game state; the joiner only sends requests.
+function play(c,p){
+  const r=free(s.g,c);
+  if(s.over||p!==s.turn||r<0)return;
+  s.g[r][c]=p;s.last=[r,c];s.moves++;
+  const w=line(s.g,r,c);
+  if(w){s.over=true;s.win=w;s.score[p-1]++}
+  else if(s.g[0].every(Boolean))s.over=true;
+  else s.turn=3-p;
+  sync();
+}
+function rematch(){
+  if(!s.over)return;
+  const start=3-s.start,score=s.score;
+  s={...fresh(),start,turn:start,score};
+  sync();
+}
+function sync(){send({t:'state',s});render()}
+const online=()=>!!(conn&&conn.open);
+function send(m){if(online())conn.send(m)}
+function move(c){
+  if(!online()||s.over||s.turn!==me)return;
+  me==1?play(c,1):send({t:'move',c,n:s.moves});
+}
+
+function status(t){$('status').textContent=t}
+function lobby(msg){
+  clearTimeout(retry);
+  const p=peer;peer=conn=null;me=0;s=fresh();shown=-1;
+  p?.destroy();
+  $('lobby').hidden=false;$('game').hidden=true;
+  $('create').disabled=$('joinbtn').disabled=false;
+  status(msg||'Create a room, or enter a friend\'s code.');
+}
+function busy(msg){$('create').disabled=$('joinbtn').disabled=true;status(msg)}
+function enter(){$('lobby').hidden=true;$('game').hidden=false;$('room').textContent=code;render()}
+function newPeer(id){
+  if(!window.Peer){lobby('Could not load the networking library. Check your connection and reload.');return null}
+  const p=id?new Peer(id,OPTS):new Peer(OPTS);
+  // lost the signalling server (e.g. phone switched apps): reconnect so the room stays reachable
+  p.on('disconnected',()=>setTimeout(()=>{if(p===peer&&!p.destroyed&&p.disconnected)p.reconnect()},2000));
+  return p;
+}
+
+function host(){
+  busy('Creating room…');
+  code=Array.from(crypto.getRandomValues(new Uint8Array(5)),n=>ABC[n%ABC.length]).join('');
+  const p=peer=newPeer(PREFIX+code);
+  if(!p)return;
+  p.on('open',()=>{if(p===peer&&!me){me=1;enter()}});
+  p.on('connection',c=>{
+    c.on('open',()=>{
+      if(p!==peer)return;
+      if(online()&&c.metadata!==conn.metadata){c.send({t:'full'});setTimeout(()=>c.close(),500);return}
+      const old=conn;conn=c;old?.close();seen=Date.now();listen(c);sync();
+    });
+  });
+  p.on('error',e=>{
+    if(p!==peer)return;
+    if(e.type=='unavailable-id'&&!me){p.destroy();host()}
+    else if(!me)lobby('Could not create a room. Please try again.');
+  });
+}
+
+function join(input){
+  const want=input.trim().toUpperCase();
+  if(!/^[A-Z0-9]{5}$/.test(want))return status('Room codes are 5 characters.');
+  busy('Connecting…');
+  code=want;tries=0;
+  const p=peer=newPeer();
+  if(!p)return;
+  p.on('open',()=>{if(p===peer&&!conn)dial()});
+  p.on('error',e=>{
+    if(p!==peer)return;
+    if(!me)lobby(e.type=='peer-unavailable'?'No room with that code.':'Could not connect. Please try again.');
+    else if(e.type=='peer-unavailable')again();
+  });
+  retry=setTimeout(()=>{if(p===peer&&!me)lobby('Could not connect. One of the networks may be blocking direct connections.')},15000);
+}
+let guestId;
+try{guestId=sessionStorage.c4id}catch{}
+guestId||=Math.random().toString(36).slice(2);
+try{sessionStorage.c4id=guestId}catch{}
+function dial(){
+  const c=conn=peer.connect(PREFIX+code,{reliable:true,metadata:guestId});
+  seen=Date.now();
+  listen(c);
+}
+function again(){
+  clearTimeout(retry);
+  if(++tries>15)return lobby('The other player left.');
+  retry=setTimeout(()=>{if(!peer||online())return;conn?.close();dial()},2000);
+}
+
+function listen(c){
+  c.on('data',m=>{
+    if(c!==conn||!m)return;
+    seen=Date.now();
+    if(me==1){
+      if(m.t=='move'&&m.n===s.moves&&Number.isInteger(m.c)&&m.c>=0&&m.c<C)play(m.c,2);
+      if(m.t=='again')rematch();
+    }else{
+      if(m.t=='full')return lobby('That room already has two players.');
+      if(m.t=='state'){
+        s=m.s;tries=0;clearTimeout(retry);
+        if(!me){me=2;history.replaceState(null,'','?room='+code);enter()}else render();
+      }
+    }
+  });
+  c.on('close',()=>lost(c));
+  c.on('error',()=>lost(c));
+}
+function lost(c){
+  if(c!==conn)return;
+  conn=null;c.close();
+  if(me==1)render();
+  else if(me==2){render();again()}
+}
+// heartbeat: notices a vanished player faster than WebRTC does
+setInterval(()=>{
+  if(!online()||!me)return;
+  if(Date.now()-seen>12000)return lost(conn);
+  send({t:'ping'});
+},3000);
+
+function render(){
+  if(!me)return;
+  const mine=online()&&!s.over&&s.turn===me,anim=s.moves!==shown&&s.last;
+  $('board').querySelectorAll('.col').forEach((col,c)=>{
+    col.disabled=!mine||free(s.g,c)<0;
+    [...col.children].forEach((cell,r)=>{
+      const d=cell.firstChild,v=s.g[r][c];
+      d.className='disc'+(v?' p'+v:'')+(s.win.some(x=>x[0]==r&&x[1]==c)?' win':'');
+      if(anim&&s.last[0]==r&&s.last[1]==c){d.style.setProperty('--from',`-${(r+1)*116}%`);void d.offsetWidth;d.classList.add('drop')}
+    });
+  });
+  shown=s.moves;
+  status(!online()?(me==1?'Waiting for your friend to join…':'Connection lost. Reconnecting…')
+    :s.over?(s.win.length?(s.turn===me?'You win!':'You lose.'):"It's a draw")
+    :mine?`Your turn (${name(me)})`:`${name(s.turn)}'s turn`);
+  $('score').textContent=`You are ${name(me)} · Red ${s.score[0]} · Yellow ${s.score[1]}`;
+  $('new').disabled=!s.over||!online();
+}
+for(let c=0;c<C;c++){
+  const col=document.createElement('button');
+  col.className='col';col.setAttribute('aria-label','Drop in column '+(c+1));
+  col.innerHTML='<div class="cell"><div class="disc"></div></div>'.repeat(R);
+  col.onclick=()=>move(c);
+  $('board').append(col);
+}
+addEventListener('keydown',e=>{const c=+e.key-1;if(me&&c>=0&&c<C)move(c)});
+$('create').onclick=host;
+$('join').onsubmit=e=>{e.preventDefault();join($('code').value)};
+$('new').onclick=()=>me==1?rematch():send({t:'again'});
+$('leave').onclick=()=>{history.replaceState(null,'',location.pathname);lobby()};
+$('copy').onclick=async()=>{
+  const url=location.origin+location.pathname+'?room='+code;
+  try{await navigator.clipboard.writeText(url);$('copy').textContent='Copied!'}catch{prompt('Copy this link:',url)}
+  setTimeout(()=>$('copy').textContent='Copy invite link',1500);
+};
+lobby();
+const invited=new URLSearchParams(location.search).get('room');
+if(invited){$('code').value=invited;join(invited)}
+</script>
+</body>
+</html>
