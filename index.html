@@ -41,7 +41,10 @@ h1{font-size:1.5rem}
 .chip img{max-width:100%;max-height:100%;object-fit:contain}
 #ask{display:flex;flex-direction:column;align-items:center;gap:8px;width:min(100%,520px);text-align:center}
 #answer{flex:1;min-width:0;cursor:text}
-#sugg{width:100%;display:flex;flex-direction:column;gap:2px}
+#entry{position:relative;width:100%}
+#sugg{position:absolute;bottom:100%;left:0;right:0;display:flex;flex-direction:column;gap:2px;margin-bottom:4px;z-index:2}
+#sugg button,#sugg div{box-shadow:0 2px 8px #0004}
+#sugg div{background:var(--card);border-radius:8px;padding:8px}
 #sugg button{width:100%;text-align:left}
 #feed{color:var(--muted);text-align:center;min-height:1.4em}
 #room{font-size:1.4rem;letter-spacing:.2em;user-select:all}
@@ -61,8 +64,8 @@ h1{font-size:1.5rem}
   <div id="qs"></div>
   <form id="ask" hidden>
     <div id="asktext"></div>
-    <div class="bar" style="width:100%;flex-wrap:nowrap"><input id="answer" placeholder="Player name" aria-label="Player name" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="60"><button id="send">Answer</button></div>
-    <div id="sugg"></div>
+    <div id="entry"><div id="sugg"></div>
+    <div class="bar" style="width:100%;flex-wrap:nowrap"><input id="answer" placeholder="Player name" aria-label="Player name" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="60"><button id="send">Answer</button></div></div>
   </form>
   <div id="feed" aria-live="polite"></div>
   <div id="score"></div>
@@ -173,6 +176,11 @@ function suggest(){
     b.onclick=()=>{$('answer').value=n;$('sugg').replaceChildren();$('answer').focus()};
     return b;
   }));
+  if(t.length>=2&&!found.length){
+    const d=document.createElement('div');
+    d.textContent=names.length?'No player in the database matches.':'Player list missing. Both players should reload the page.';
+    $('sugg').append(d);
+  }
 }
 function pick(c){sel=sel===c?null:c;$('answer').value='';suggest();render();if(sel!==null&&!$('ask').hidden&&s.turn===me)$('answer').focus()}
 function submit(){
@@ -299,8 +307,8 @@ function render(){
     col.disabled=free(s.g,c)<0;
     [...col.children].forEach((cell,r)=>{
       const d=cell.firstChild,v=s.g[r][c];
-      d.className='disc'+(v?' p'+v:'')+(s.win.some(x=>x[0]==r&&x[1]==c)?' win':'');
-      if(anim&&s.last[0]==r&&s.last[1]==c){d.style.setProperty('--from',`-${(r+1)*116}%`);void d.offsetWidth;d.classList.add('drop')}
+      d.classList.toggle('p1',v===1);d.classList.toggle('p2',v===2);d.classList.toggle('win',s.win.some(x=>x[0]==r&&x[1]==c));if(!v)d.classList.remove('drop');
+      if(anim&&s.last[0]==r&&s.last[1]==c){d.classList.remove('drop');d.style.setProperty('--from',`-${(r+1)*116}%`);void d.offsetWidth;d.classList.add('drop')}
     });
   });
   shown=s.moves;
