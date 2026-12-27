@@ -1,9 +1,8 @@
-# Connect 4 Online
-
-Two-player Connect 4 in the browser. One player creates a room, the other joins with the 5-character code or the invite link.
-
-## How it works
-
-- Moves travel directly between the two browsers (WebRTC). [PeerJS](https://peerjs.com)'s free public server is only used to connect them.
-- The room creator's browser holds the game. If they close or reload the page, the room ends.
-- Some strict networks (certain mobile carriers, company firewalls) block direct connections. Fixing that needs a TURN server, set through `window.PEER_OPTIONS`.
+# Football Connect 4
+ 
+Two-player online Connect 4. To drop a disc in a column, name a footballer who meets that column's two criteria. A wrong answer loses the turn.
+ 
+## Notes
+ 
+- The room creator's browser holds the game. Closing or reloading it ends the room.
+- The database is public read-only, so a determined player could look up answers.
