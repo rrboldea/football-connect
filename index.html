@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -125,7 +125,7 @@ function newQuestion(col){
     if(ids.length&&!taken.has(key))all.push({key,ids,c:[a,b].map(({label,img,text})=>({label,img,text}))});
   }));
   // prefer questions with more than one possible answer
-  const good=all.filter(q=>q.ids.length>1),pool=good.length?good:all;
+  const good=all.filter(q=>q.ids.length>=3),pool=good.length?good:all;
   s.q[col]=pool[Math.floor(Math.random()*pool.length)]||null;
 }
 const deal=()=>{s.q=[];for(let c=0;c<C;c++)newQuestion(c)};
@@ -362,3 +362,4 @@ if(invited){$('code').value=invited;join(invited)}
 </script>
 </body>
 </html>
+ 
